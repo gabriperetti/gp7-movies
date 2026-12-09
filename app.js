@@ -27,7 +27,13 @@ function toast(t) { const el = $('#toast'); el.textContent = t; el.className = '
 const keep = (...i) => C.save(...i).catch(() => toast("Couldn't save. Your phone may be out of space."));
 
 // ---------- Pieces ----------
-const image = (path, size, cls = '', label = '') => path ? h`<img class="${cls}" src="${C.img(path, size)}" alt="${label}" loading="lazy" decoding="async" crossorigin="anonymous">` : '';
+// Pictures fade in the first time; ones already seen appear at once, so going back doesn't flicker.
+const seenImages = new Set();
+const image = (path, size, cls = '', label = '') => {
+  if (!path) return '';
+  const src = C.img(path, size), seen = seenImages.has(src);
+  return h`<img class="${cls}${seen ? '' : ' fade'}" src="${src}" alt="${label}" ${seen ? h`decoding="sync"` : h`loading="lazy" decoding="async"`} crossorigin="anonymous">`;
+};
 const poster = (path, name, extra = '', size = 'w342', style = '') => h`<span class="po" style="${style}"><span class="t">${name}</span>${image(path, size)}${extra}</span>`;
 const empty = (icon, t, s, more = '') => h`<div class="empty">${ic(icon)}<h2>${t}</h2><p>${s}</p>${more}</div>`;
 const chip = (label, on, act, data = '', n = null) => h`<button class="chip ${on ? 'on' : ''}" aria-pressed="${!!on}" data-act="${act}" data-v="${data}">${label}${n === null ? '' : h`<i>${n}</i>`}</button>`;
@@ -35,8 +41,10 @@ const spin = h`<div class="spin" role="status" aria-label="Loading"></div>`;
 const libBadges = i => h`${i.rating ? h`<span class="badge num">★ ${fmt.rating(i.rating)}</span>` : ''}${i.isFavorite ? h`<span class="badge l">♥</span>` : ''}`;
 const shelf = (title, list, key) => h`<section class="sec"><h2>${title}</h2><div class="hs shelf" data-hs="${key || title}">${list}</div></section>`;
 const libCard = i => h`<a href="${hash(i.kind, i.tmdbID)}">${poster(i.posterPath, i.name, libBadges(i))}<div class="nm">${i.name}</div></a>`;
-const mediaCard = m => h`<a href="${hash(m.kind, m.id)}" data-quick="${m.key}">${poster(m.poster, m.name, lib.has(m.key) ? h`<span class="badge ok">✓</span>` : '')}<div class="nm">${m.name}</div><div class="xs dim">${m.date.slice(0, 4)}</div></a>`;
-const result = m => h`<a class="res row" href="${hash(m.kind, m.id)}" data-quick="${m.key}">${poster(m.poster, m.name, '', 'w154', 'width:52px')}<div class="grow"><div class="b">${m.name}</div><div class="xs" style="color:var(--${m.kind})">${m.kind === 'movie' ? 'Movie' : 'TV Show'} <span class="dim">${m.date.slice(0, 4)}</span></div><div class="sm dim two">${m.overview}</div></div>${lib.has(m.key) ? h`<span style="color:var(--accent)">${ic('seal')}</span>` : ''}</a>`;
+/** What a search or shelf already knows about a title, shown while its page loads. */
+const hints = new Map(), hint = m => { hints.set(m.key, m); return ''; };
+const mediaCard = m => h`${hint(m)}<a href="${hash(m.kind, m.id)}" data-quick="${m.key}">${poster(m.poster, m.name, lib.has(m.key) ? h`<span class="badge ok">✓</span>` : '')}<div class="nm">${m.name}</div><div class="xs dim">${m.date.slice(0, 4)}</div></a>`;
+const result = m => h`${hint(m)}<a class="res row" href="${hash(m.kind, m.id)}" data-quick="${m.key}">${poster(m.poster, m.name, '', 'w154', 'width:52px')}<div class="grow"><div class="b">${m.name}</div><div class="xs" style="color:var(--${m.kind})">${m.kind === 'movie' ? 'Movie' : 'TV Show'} <span class="dim">${m.date.slice(0, 4)}</span></div><div class="sm dim two">${m.overview}</div></div>${lib.has(m.key) ? h`<span style="color:var(--accent)">${ic('seal')}</span>` : ''}</a>`;
 
 // ---------- Up Next ----------
 function upView() {
@@ -193,6 +201,8 @@ async function loadTitle(kind, id) {
 function titleView() {
   const kind = route[1], id = +route[2], i = current(), x = details.get(C.keyOf(kind, id)) || {}, d = x.d;
   const nav = h`<div class="nav"><button class="round" data-act="back" aria-label="Back">${ic('back')}</button>${i ? h`<button class="round" data-act="more" aria-label="More">${ic('more')}</button>` : ''}</div>`;
+  const known = hints.get(C.keyOf(kind, id));
+  if (!i && !d && known && C.token() && !x.err) return h`${nav}<div class="hero"></div><div class="dt">${poster(known.poster, known.name)}<div class="grow"><h1>${known.name}</h1><div class="sm dim">${known.date.slice(0, 4)}</div><span class="pill" style="color:var(--${kind})">${kind === 'tv' ? 'TV Show' : 'Movie'}</span></div></div>${spin}`;
   if (!i && !d) return h`${nav}<div style="height:200px"></div>${!C.token() ? empty('search', 'Add your TMDB token', 'Open Settings to add it.') : x.err ? empty('x', "Couldn't load", x.err, h`<button class="btn" style="margin-top:16px" data-act="reload">Try Again</button>`) : spin}`;
   const s = d || i, rt = kind === 'tv' && i?.runtime || d?.runtime || i?.runtime || 0;
   const meta = [s.releaseDate?.slice(0, 4), rt ? fmt.runtime(rt) + (kind === 'tv' ? '/ep' : '') : '', s.genres.slice(0, 2).join(', ')].filter(Boolean).join(' · ');
@@ -306,31 +316,77 @@ dlg.addEventListener('click', e => { if (e.target === dlg) { const r = dlg.getBo
 const TABS = { up: 'Up Next', library: 'Library', discover: 'Discover', stats: 'Stats' };
 const saveHS = () => Object.fromEntries([...document.querySelectorAll('[data-hs]')].map(e => [e.dataset.hs, e.scrollLeft]));
 const loadHS = m => document.querySelectorAll('[data-hs]').forEach(e => { if (m[e.dataset.hs] != null) e.scrollLeft = m[e.dataset.hs]; else if ('end' in e.dataset) e.scrollLeft = e.scrollWidth; });
-let tab = 'up';
+let tab = 'up', shown = '';
+const hsMem = {};
+$('#tabs').innerHTML = h`${Object.entries(TABS).map(([k, l]) => h`<a href="#/${k}">${ic(k)}${l}</a>`)}`;
 function render() {
-  const r = route[0], hs = saveHS();
+  const r = route[0], key = route.join('/');
+  if (shown) hsMem[shown] = saveHS();
+  shown = key;
   view.className = r === 'title' ? 'detail' : '';
   view.innerHTML = ({ up: upView, library: libraryView, discover: discoverView, stats: statsView, settings: settingsView, title: route[3] != null ? seasonView : titleView })[r]();
-  loadHS(hs);
+  loadHS(hsMem[key] || {});
   $('#art').className = r === 'title' || r === 'settings' ? 'none' : r;
-  $('#tabs').innerHTML = h`${Object.entries(TABS).map(([k, l]) => h`<a href="#/${k}" class="${k === tab ? 'on' : ''}" ${k === tab ? h`aria-current="page"` : ''}>${ic(k)}${l}</a>`)}`;
+  Object.keys(TABS).forEach((k, n) => {
+    const a = $('#tabs').children[n], on = k === tab;
+    a.classList.toggle('on', on);
+    if (on) { a.setAttribute('aria-current', 'page'); $('#tabs').style.setProperty('--i', n); } else a.removeAttribute('aria-current');
+  });
 }
-/** For updates that arrive on their own: never interrupt typing. */
-const renderSoft = () => { if (!view.contains(document.activeElement) || !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) render(); };
+/** For updates that arrive on their own: never interrupt typing or a page animation. */
+const renderSoft = async () => { await moving; if (!view.contains(document.activeElement) || !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) render(); };
+
+// ---------- Moving between pages ----------
+// tab: crossfade with a small slide. push and pop: slide over and back. zoom: the poster flies into place.
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+let moving = Promise.resolve(), newest = null, tapped = null, swiped = false;
+const onScreen = el => { if (!el?.isConnected) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth; };
+function move(kind, dir, paint, from, findTarget) {
+  if (!kind || calm.matches) return paint();
+  if (!document.startViewTransition) { paint(); view.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' }); return; }
+  let target = null;
+  document.documentElement.dataset.nav = kind;
+  document.documentElement.style.setProperty('--dir', dir);
+  if (from) from.style.viewTransitionName = 'poster';
+  const t = newest = document.startViewTransition(() => {
+    if (from) from.style.viewTransitionName = '';
+    paint();
+    target = findTarget?.();
+    if (target) target.style.viewTransitionName = 'poster';
+  });
+  t.ready.catch(() => {});
+  moving = t.finished.catch(() => {}).then(() => {
+    if (target) target.style.viewTransitionName = '';
+    if (newest === t) delete document.documentElement.dataset.nav;
+  });
+}
 function go() {
   flushNotes();
-  const old = route.join('/'); scrolls[old] = scrollY;
+  const from = route, old = from.join('/'), oldTab = tab, oldDepth = depth; scrolls[old] = scrollY;
   let p = location.hash.slice(2).split('/').filter(Boolean);
   if (!(p[0] in TABS) && p[0] !== 'settings' && !(p[0] === 'title' && ['movie', 'tv'].includes(p[1]) && /^\d+$/.test(p[2]) && (p[3] == null || /^\d+$/.test(p[3])))) p = ['up'];
   const back = history.state?.n != null;
   if (back) depth = history.state.n; else { depth = old ? depth + 1 : 0; history.replaceState({ n: depth }, ''); }
   route = p; if (p[0] in TABS) tab = p[0];
   if (dlg.open) dlg.close();
-  render();
-  scrollTo(0, back || p[0] in TABS ? scrolls[p.join('/')] || 0 : 0);
-  if (p[0] === 'title' && p[3] == null) loadTitle(p[1], +p[2]);
+
+  const y = back || p[0] in TABS ? scrolls[p.join('/')] || 0 : 0, isTitle = r => r[0] === 'title' && r[3] == null;
+  let kind = p[0] in TABS && (from[0] in TABS || depth >= oldDepth) ? 'tab' : depth < oldDepth ? 'pop' : 'push', src = null, find = null;
+  // The phone's own swipe-back already animates, so don't animate twice.
+  if (!old || old === p.join('/') || swiped) kind = '';
+  if (kind === 'push' && isTitle(p) && onScreen(tapped)) { kind = 'zoom'; src = tapped; find = () => $('.dt .po'); }
+  else if (kind === 'pop' && isTitle(from) && onScreen($('.dt .po'))) { src = $('.dt .po'); find = () => [...view.querySelectorAll(`a[href="#/${old}"] .po`)].find(onScreen); }
+  tapped = null; swiped = false;
+  const names = Object.keys(TABS);
+  move(kind, Math.sign(names.indexOf(tab) - names.indexOf(oldTab)), () => {
+    render(); scrollTo(0, y);
+    // Back to the poster it came from: fly it home instead of sliding the page.
+    if (kind === 'pop' && find && find()) document.documentElement.dataset.nav = 'zoom';
+  }, src, find);
+  if (isTitle(p)) loadTitle(p[1], +p[2]);
   if (p[0] === 'discover') loadShelves();
 }
+addEventListener('popstate', e => swiped = !!e.hasUAVisualTransition);
 addEventListener('hashchange', go);
 
 // ---------- Input ----------
@@ -338,6 +394,7 @@ let held = false, holdTimer, startAt;
 document.addEventListener('click', e => {
   if (held) { held = false; e.preventDefault(); return; }
   const a = e.target.closest('#tabs a'); if (a && a.hash === location.hash) scrollTo({ top: 0, behavior: 'smooth' });
+  const link = e.target.closest('a[href^="#/title/"]'); if (link) tapped = link.querySelector('.po');
   const el = e.target.closest('[data-act]'); if (el && !el.disabled) acts[el.dataset.act](el, e);
 });
 // Press and hold a poster to add it.
@@ -378,6 +435,8 @@ document.addEventListener('change', async e => {
     t.value = ''; render();
   }
 });
+document.addEventListener('load', e => { if (e.target.tagName === 'IMG') { seenImages.add(e.target.getAttribute('src')); e.target.classList.add('in'); } }, true);
+addEventListener('touchstart', () => {}, { passive: true }); // lets iOS show the pressed state
 document.addEventListener('error', e => { if (e.target.tagName === 'IMG') e.target.remove(); }, true);
 async function background() { if (await C.refreshStale() && ['up', 'library', 'title'].includes(route[0])) renderSoft(); }
 

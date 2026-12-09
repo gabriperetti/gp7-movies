@@ -19,7 +19,7 @@ h1,h2,h3,p{margin:0}
 h2{font-size:21px;margin:0 0 10px}
 .round{width:44px;height:44px;border-radius:50%;background:#2c2c2ecc;border:1px solid #fff2;display:grid;place-items:center;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
 #tabs{position:fixed;z-index:5;left:50%;transform:translateX(-50%);bottom:max(12px,calc(var(--bot) - 10px));width:min(calc(100% - 32px),420px);display:flex;padding:4px;border-radius:34px;background:#222225d9;border:1px solid #fff2;-webkit-backdrop-filter:blur(24px) saturate(1.6);backdrop-filter:blur(24px) saturate(1.6)}
-#tabs a{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 0 6px;border-radius:30px;font-size:11px;font-weight:500}#tabs .ic{width:24px;height:24px}#tabs .on{color:var(--accent);background:#0007}
+#tabs a{position:relative;flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 0 6px;border-radius:30px;font-size:11px;font-weight:500}#tabs .ic{width:24px;height:24px}#tabs .on{color:var(--accent)}#tabs a{transition:color .25s}#tabs:before{content:"";position:absolute;top:4px;bottom:4px;left:4px;width:calc((100% - 8px)/4);border-radius:30px;background:#0007;transform:translateX(calc(var(--i,0)*100%));transition:transform .42s cubic-bezier(.32,.72,0,1)}
 .card{background:var(--card);border-radius:14px;padding:14px;margin-bottom:22px}.card h3{font-size:17px;display:flex;gap:10px;align-items:center}.card h3 .ic{color:var(--dim)}.card>.sub{color:var(--dim);font-size:12px;margin-top:2px}.card>h3+*,.card>.sub+*{margin-top:12px}
 .sec{margin-bottom:28px}
 .hs{display:flex;gap:12px;overflow-x:auto;margin:0 -16px;padding:0 16px;scrollbar-width:none;overscroll-behavior-x:contain}.hs::-webkit-scrollbar{display:none}
@@ -67,3 +67,32 @@ dialog{border:0;padding:20px 16px calc(var(--bot) + 20px);margin:auto auto 0;wid
 .spin{width:26px;height:26px;border:3px solid #fff3;border-top-color:#fff;border-radius:50%;margin:40px auto;animation:s .8s linear infinite}@keyframes s{to{transform:rotate(1turn)}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}.spin{animation-duration:3s}}
 .card .row+.bar{margin-top:10px}
+/* Pictures and touch */
+img.fade{opacity:0;transition:opacity .3s}img.fade.in{opacity:1}
+.po,.btn,.chip,.round,.tick,.lrow,.ep{transition:transform .25s cubic-bezier(.32,.72,0,1)}
+a:active>.po,.btn:active,.chip:active,.round:active,.tick:active,.lrow:active{transform:scale(.96)}
+/* Sheets rise from the bottom */
+dialog[open]{animation:rise .4s cubic-bezier(.32,.72,0,1)}dialog[open]::backdrop{animation:dimin .3s}
+@keyframes rise{from{transform:translateY(100%)}}@keyframes dimin{from{opacity:0}}
+/* Moving between pages */
+#tabs{view-transition-name:tabs}
+::view-transition{background:#000;pointer-events:none}
+::view-transition-group(*){animation-duration:.4s;animation-timing-function:cubic-bezier(.32,.72,0,1)}
+::view-transition-old(root),::view-transition-new(root){animation-duration:.28s;animation-timing-function:ease}
+::view-transition-old(tabs){display:none}::view-transition-new(tabs){animation:none}
+::view-transition-old(poster),::view-transition-new(poster){width:100%;height:100%;object-fit:cover}
+html[data-nav=push]::view-transition-old(root){animation:under .42s cubic-bezier(.32,.72,0,1) both;mix-blend-mode:normal}
+html[data-nav=push]::view-transition-new(root){animation:slidein .42s cubic-bezier(.32,.72,0,1) both;mix-blend-mode:normal}
+html[data-nav=pop]::view-transition-old(root){animation:slideout .42s cubic-bezier(.32,.72,0,1) both;mix-blend-mode:normal;z-index:1}
+html[data-nav=pop]::view-transition-new(root){animation:over .42s cubic-bezier(.32,.72,0,1) both;mix-blend-mode:normal}
+@keyframes slidein{from{transform:translateX(100%)}}@keyframes slideout{to{transform:translateX(100%)}}
+@keyframes under{to{transform:translateX(-28%);opacity:.4}}@keyframes over{from{transform:translateX(-28%);opacity:.4}}
+@media(prefers-reduced-motion:reduce){dialog[open],dialog[open]::backdrop{animation:none}}
+html[data-nav=pop]::view-transition-old(poster):only-child{animation:slidepage .42s cubic-bezier(.32,.72,0,1) both}
+@keyframes slidepage{to{transform:translateX(100vw)}}
+html[data-nav] #tabs{background:#222225}
+html[data-nav=tab]::view-transition-old(root){animation:gone .16s ease both;mix-blend-mode:plus-lighter}
+html[data-nav=tab]::view-transition-new(root){animation:come .26s ease both,nudge .4s cubic-bezier(.32,.72,0,1) both;mix-blend-mode:plus-lighter}
+html[data-nav=zoom]::view-transition-old(root){animation:gone .13s ease both;mix-blend-mode:normal}
+html[data-nav=zoom]::view-transition-new(root){animation:come .26s .05s ease both;mix-blend-mode:normal}
+@keyframes gone{to{opacity:0}}@keyframes come{from{opacity:0}}@keyframes nudge{from{transform:translateX(calc(var(--dir,0)*20px))}}
